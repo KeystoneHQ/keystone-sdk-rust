@@ -9,6 +9,14 @@
 //! - Seed fingerprint: A byte string that uniquely identifies the seed
 //! - Accounts: An array of Zcash unified full viewing keys
 //! - Device version: An optional firmware version string
+//! - Extensions: An optional map that carries the device version and each account's
+//!   Bonsai receiver keys
+//!
+//! Zcash wallets that shipped before the extensions read only as many map entries as the
+//! map holds and leave the value of an unknown key unread, so they can skip just one
+//! unknown entry, and only as the map's last. The extensions map is that one entry: when
+//! it is present, the device version moves into it and key 3 is left out. Anything added
+//! later goes into the extensions map too.
 
 use alloc::{
     string::{String, ToString},
@@ -24,18 +32,23 @@ use crate::{
     types::Bytes,
 };
 
-use super::cbor_helpers::{reject_duplicate_key, require_key};
+use super::cbor_helpers::{decode_definite_u8_map, reject_duplicate_key, require_key};
 use super::zcash_unified_full_viewing_key::ZcashUnifiedFullViewingKey;
 
 const SEED_FINGERPRINT: u8 = 1;
 const ACCOUNTS: u8 = 2;
 const DEVICE_VERSION: u8 = 3;
+const EXTENSIONS: u8 = 4;
+
+const EXTENSION_DEVICE_VERSION: u8 = 1;
+const EXTENSION_BONSAI_KEYS: u8 = 2;
 
 #[derive(Debug, Clone, Default)]
 pub struct ZcashAccounts {
     seed_fingerprint: Bytes,
     accounts: Vec<ZcashUnifiedFullViewingKey>,
     device_version: Option<String>,
+    bonsai_keys: Vec<Bytes>,
 }
 
 impl ZcashAccounts {
@@ -44,6 +57,7 @@ impl ZcashAccounts {
             seed_fingerprint,
             accounts,
             device_version: None,
+            bonsai_keys: Vec::new(),
         }
     }
 
@@ -67,15 +81,32 @@ impl ZcashAccounts {
         self.device_version.clone()
     }
 
-    /// Sets the firmware version emitted at CBOR map key 3.
+    /// Sets the firmware version, emitted at CBOR map key 3, or in the extensions map when
+    /// there are Bonsai keys.
     pub fn set_device_version(&mut self, device_version: String) {
         self.device_version = Some(device_version);
+    }
+
+    /// Returns the Bonsai key replies, one per account that has them.
+    pub fn get_bonsai_keys(&self) -> Vec<Bytes> {
+        self.bonsai_keys.clone()
+    }
+
+    /// Sets the Bonsai key replies, one per account. Each is the device's `ZBKR` key reply
+    /// payload, which this crate carries without reading. With any set, the encoding gains
+    /// the extensions map at key 4.
+    pub fn set_bonsai_keys(&mut self, bonsai_keys: Vec<Bytes>) {
+        self.bonsai_keys = bonsai_keys;
+    }
+
+    fn has_extensions(&self) -> bool {
+        !self.bonsai_keys.is_empty()
     }
 }
 
 impl MapSize for ZcashAccounts {
     fn map_size(&self) -> u64 {
-        if self.device_version.is_some() {
+        if self.has_extensions() || self.device_version.is_some() {
             3
         } else {
             2
@@ -107,7 +138,19 @@ impl<C> minicbor::Encode<C> for ZcashAccounts {
             ZcashUnifiedFullViewingKey::encode(account, e, _ctx)?;
         }
 
-        if let Some(device_version) = &self.device_version {
+        if self.has_extensions() {
+            e.int(Int::from(EXTENSIONS))?;
+            e.map(if self.device_version.is_some() { 2 } else { 1 })?;
+            if let Some(device_version) = &self.device_version {
+                e.int(Int::from(EXTENSION_DEVICE_VERSION))?
+                    .str(device_version)?;
+            }
+            e.int(Int::from(EXTENSION_BONSAI_KEYS))?
+                .array(self.bonsai_keys.len() as u64)?;
+            for keys in &self.bonsai_keys {
+                e.bytes(keys)?;
+            }
+        } else if let Some(device_version) = &self.device_version {
             e.int(Int::from(DEVICE_VERSION))?.str(device_version)?;
         }
 
@@ -148,7 +191,10 @@ impl<'b, C> minicbor::Decode<'b, C> for ZcashAccounts {
                     obj.accounts = keys;
                 }
                 DEVICE_VERSION => {
-                    obj.device_version = Some(d.str()?.to_string());
+                    set_device_version_once(obj, d)?;
+                }
+                EXTENSIONS => {
+                    decode_extensions(obj, d)?;
                 }
                 _ => {
                     d.skip()?;
@@ -165,6 +211,55 @@ impl<'b, C> minicbor::Decode<'b, C> for ZcashAccounts {
         require_key(&seen_keys, ACCOUNTS, d, "missing zcash-accounts accounts")?;
         Ok(result)
     }
+}
+
+/// Reads the version at key 3 or in the extensions map, refusing a second one.
+fn set_device_version_once(
+    obj: &mut ZcashAccounts,
+    d: &mut minicbor::Decoder<'_>,
+) -> Result<(), minicbor::decode::Error> {
+    if obj.device_version.is_some() {
+        return Err(
+            minicbor::decode::Error::message("zcash-accounts device version given twice")
+                .at(d.position()),
+        );
+    }
+    obj.device_version = Some(d.str()?.to_string());
+    Ok(())
+}
+
+/// Reads the extensions map at key 4, skipping keys it doesn't know.
+fn decode_extensions(
+    obj: &mut ZcashAccounts,
+    d: &mut minicbor::Decoder<'_>,
+) -> Result<(), minicbor::decode::Error> {
+    let mut seen_keys = Vec::new();
+    decode_definite_u8_map(
+        d,
+        obj,
+        "zcash-accounts extensions must be a definite map",
+        |key, obj, d| {
+            reject_duplicate_key(
+                &mut seen_keys,
+                key,
+                d,
+                "duplicate key in zcash-accounts extensions",
+            )?;
+            match key {
+                EXTENSION_DEVICE_VERSION => set_device_version_once(obj, d)?,
+                EXTENSION_BONSAI_KEYS => {
+                    let mut keys = Vec::new();
+                    cbor_array(d, obj, |_index, _obj, d| {
+                        keys.push(d.bytes()?.to_vec());
+                        Ok(())
+                    })?;
+                    obj.bonsai_keys = keys;
+                }
+                _ => d.skip()?,
+            }
+            Ok(())
+        },
+    )
 }
 
 impl TryFrom<Vec<u8>> for ZcashAccounts {
@@ -217,6 +312,7 @@ mod tests {
             seed_fingerprint,
             accounts: vec![ufvk1, ufvk2],
             device_version: None,
+            bonsai_keys: vec![],
         };
 
         let cbor = minicbor::to_vec(&accounts).unwrap();
@@ -301,10 +397,12 @@ mod tests {
 
         let result: Result<ZcashAccounts, _> = minicbor::decode(&cbor);
 
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("missing zcash-accounts seed fingerprint"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("missing zcash-accounts seed fingerprint")
+        );
     }
 
     #[test]
@@ -313,10 +411,12 @@ mod tests {
 
         let result: Result<ZcashAccounts, _> = minicbor::decode(&cbor);
 
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("missing zcash-accounts accounts"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("missing zcash-accounts accounts")
+        );
     }
 
     #[test]
@@ -326,10 +426,12 @@ mod tests {
 
             let result: Result<ZcashAccounts, _> = minicbor::decode(&cbor);
 
-            assert!(result
-                .unwrap_err()
-                .to_string()
-                .contains("duplicate key in zcash-accounts map"));
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("duplicate key in zcash-accounts map")
+            );
         }
     }
 
@@ -340,10 +442,12 @@ mod tests {
 
         let result: Result<ZcashAccounts, _> = minicbor::decode(&cbor);
 
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("unexpected zcash account registry tag"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("unexpected zcash account registry tag")
+        );
     }
 
     #[test]
@@ -368,6 +472,71 @@ mod tests {
         assert_eq!(decoded.seed_fingerprint, seed_fingerprint);
         assert!(decoded.accounts.is_empty());
         assert_eq!(decoded.device_version, Some("1.2.3".to_string()));
+    }
+
+    #[test]
+    fn test_zcash_accounts_moves_device_version_into_extensions_with_bonsai_keys() {
+        let seed_fingerprint = hex::decode("d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1").unwrap();
+        let mut accounts = ZcashAccounts::new(seed_fingerprint.clone(), vec![]);
+        accounts.set_device_version("1.2.3".to_string());
+        accounts.set_bonsai_keys(vec![vec![0xaa, 0xbb], vec![0xcc]]);
+
+        let cbor = minicbor::to_vec(&accounts).unwrap();
+
+        // Keys 1, 2 and 4, in order, with no key 3.
+        assert_eq!(
+            hex::encode(&cbor),
+            "a30150d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1028004a20165312e322e33028242aabb41cc"
+        );
+        let decoded = ZcashAccounts::try_from(cbor).unwrap();
+        assert_eq!(decoded.seed_fingerprint, seed_fingerprint);
+        assert_eq!(decoded.device_version, Some("1.2.3".to_string()));
+        assert_eq!(decoded.bonsai_keys, vec![vec![0xaa, 0xbb], vec![0xcc]]);
+    }
+
+    #[test]
+    fn test_zcash_accounts_extensions_without_device_version() {
+        let mut accounts = ZcashAccounts::new(vec![0xd1], vec![]);
+        accounts.set_bonsai_keys(vec![vec![0xaa]]);
+
+        let cbor = minicbor::to_vec(&accounts).unwrap();
+
+        assert_eq!(hex::encode(&cbor), "a30141d1028004a1028141aa");
+        let decoded = ZcashAccounts::try_from(cbor).unwrap();
+        assert_eq!(decoded.device_version, None);
+        assert_eq!(decoded.bonsai_keys, vec![vec![0xaa]]);
+    }
+
+    #[test]
+    fn test_zcash_accounts_extensions_skip_unknown_keys() {
+        // Extensions {9: [1, {"x": true}], 2: [h'aa']}.
+        let cbor = hex::decode("a30141d1028004a2098201a16178f5028141aa").unwrap();
+
+        let decoded = ZcashAccounts::try_from(cbor).unwrap();
+
+        assert_eq!(decoded.bonsai_keys, vec![vec![0xaa]]);
+    }
+
+    #[test]
+    fn test_zcash_accounts_rejects_two_device_versions() {
+        // Key 3 "1.2.3" and extensions {1: "1.2.3"}.
+        let cbor = hex::decode("a40141d102800365312e322e3304a10165312e322e33").unwrap();
+
+        let err = ZcashAccounts::try_from(cbor).unwrap_err();
+
+        assert!(err.to_string().contains("device version given twice"));
+    }
+
+    #[test]
+    fn test_zcash_accounts_rejects_indefinite_extensions() {
+        let cbor = hex::decode("a30141d1028004bf028141aaff").unwrap();
+
+        let err = ZcashAccounts::try_from(cbor).unwrap_err();
+
+        assert!(
+            err.to_string()
+                .contains("extensions must be a definite map")
+        );
     }
 
     #[test]

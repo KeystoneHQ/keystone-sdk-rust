@@ -1,0 +1,21 @@
+# Runs the zcash-accounts decoders of the Zcash wallets that shipped before the
+# extensions map against the current encoder. It is its own workspace so the old SDK's
+# dependencies stay out of the main lock file.
+[package]
+name = "ur-registry-zodl-compat"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+ur-registry = { path = "../.." }
+# Zodl iOS pins keystone-sdk-ios 0.8.6, which bundles keystone-sdk-rust sdk-0.2.3.
+ur-registry-zodl-ios = { package = "ur-registry", git = "https://github.com/KeystoneHQ/keystone-sdk-rust", rev = "c7f6c4d5341224236317da4a09c5419559fb03e2" }
+# Zodl Android pins keystone-sdk-android 0.8.3.
+ur-registry-zodl-android = { package = "ur-registry", git = "https://github.com/KeystoneHQ/keystone-sdk-rust", rev = "a2bd591eaf21eac7e01e1a9de36ed741efe88200" }
+
+# Every core2 0.3 release is yanked, and the old SDKs need one.
+[patch.crates-io]
+core2 = { git = "https://github.com/technocreatives/core2", rev = "7bf2611bd9a52b438300c640e142ad5c1298b05b" }
