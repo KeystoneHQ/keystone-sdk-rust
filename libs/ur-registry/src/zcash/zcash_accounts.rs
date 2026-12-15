@@ -85,8 +85,8 @@ impl ZcashAccounts {
 
     /// Sets the Bonsai key replies emitted at CBOR map key 4, one per account in account
     /// order. Each is the device's `ZBKR` key reply, which this crate carries unread.
-    /// Zcash wallets that shipped before key 3 skip only one unknown key, and only as the
-    /// map's last, so an export for them sets this or the device version, not both.
+    /// Decoders before `sdk-0.2.6` reject an export that sets both this and the device
+    /// version.
     pub fn set_bonsai_keys(&mut self, bonsai_keys: Vec<Bytes>) {
         self.bonsai_keys = bonsai_keys;
     }
