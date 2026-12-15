@@ -9,6 +9,9 @@
 //! - Seed fingerprint: A byte string that uniquely identifies the seed
 //! - Accounts: An array of Zcash unified full viewing keys
 //! - Device version: An optional firmware version string
+//! - Bonsai keys: An optional array with one device key reply per account, in account
+//!   order, which wallets use to receive Quantum-Safe payments without a separate key
+//!   request
 
 use alloc::{
     string::{String, ToString},
@@ -30,12 +33,14 @@ use super::zcash_unified_full_viewing_key::ZcashUnifiedFullViewingKey;
 const SEED_FINGERPRINT: u8 = 1;
 const ACCOUNTS: u8 = 2;
 const DEVICE_VERSION: u8 = 3;
+const BONSAI_KEYS: u8 = 4;
 
 #[derive(Debug, Clone, Default)]
 pub struct ZcashAccounts {
     seed_fingerprint: Bytes,
     accounts: Vec<ZcashUnifiedFullViewingKey>,
     device_version: Option<String>,
+    bonsai_keys: Vec<Bytes>,
 }
 
 impl ZcashAccounts {
@@ -44,6 +49,7 @@ impl ZcashAccounts {
             seed_fingerprint,
             accounts,
             device_version: None,
+            bonsai_keys: Vec::new(),
         }
     }
 
@@ -71,15 +77,24 @@ impl ZcashAccounts {
     pub fn set_device_version(&mut self, device_version: String) {
         self.device_version = Some(device_version);
     }
+
+    /// Returns the Bonsai key replies, one per account in account order.
+    pub fn get_bonsai_keys(&self) -> Vec<Bytes> {
+        self.bonsai_keys.clone()
+    }
+
+    /// Sets the Bonsai key replies emitted at CBOR map key 4, one per account in account
+    /// order. Each is the device's `ZBKR` key reply, which this crate carries unread.
+    /// Zcash wallets that shipped before key 3 skip only one unknown key, and only as the
+    /// map's last, so an export for them sets this or the device version, not both.
+    pub fn set_bonsai_keys(&mut self, bonsai_keys: Vec<Bytes>) {
+        self.bonsai_keys = bonsai_keys;
+    }
 }
 
 impl MapSize for ZcashAccounts {
     fn map_size(&self) -> u64 {
-        if self.device_version.is_some() {
-            3
-        } else {
-            2
-        }
+        2 + u64::from(self.device_version.is_some()) + u64::from(!self.bonsai_keys.is_empty())
     }
 }
 
@@ -109,6 +124,14 @@ impl<C> minicbor::Encode<C> for ZcashAccounts {
 
         if let Some(device_version) = &self.device_version {
             e.int(Int::from(DEVICE_VERSION))?.str(device_version)?;
+        }
+
+        if !self.bonsai_keys.is_empty() {
+            e.int(Int::from(BONSAI_KEYS))?
+                .array(self.bonsai_keys.len() as u64)?;
+            for keys in &self.bonsai_keys {
+                e.bytes(keys)?;
+            }
         }
 
         Ok(())
@@ -149,6 +172,12 @@ impl<'b, C> minicbor::Decode<'b, C> for ZcashAccounts {
                 }
                 DEVICE_VERSION => {
                     obj.device_version = Some(d.str()?.to_string());
+                }
+                BONSAI_KEYS => {
+                    cbor_array(d, obj, |_index, obj, d| {
+                        obj.bonsai_keys.push(d.bytes()?.to_vec());
+                        Ok(())
+                    })?;
                 }
                 _ => {
                     d.skip()?;
@@ -217,6 +246,7 @@ mod tests {
             seed_fingerprint,
             accounts: vec![ufvk1, ufvk2],
             device_version: None,
+            bonsai_keys: vec![],
         };
 
         let cbor = minicbor::to_vec(&accounts).unwrap();
@@ -292,6 +322,25 @@ mod tests {
 
         assert_eq!(decoded.seed_fingerprint, seed_fingerprint);
         assert!(decoded.accounts.is_empty());
+        assert_eq!(decoded.device_version, None);
+    }
+
+    /// An export with Bonsai keys and no device version is keys 1, 2 and 4, so the last key
+    /// is the only one wallets that shipped before key 3 don't know.
+    #[test]
+    fn test_zcash_accounts_encodes_bonsai_keys() {
+        let seed_fingerprint = hex::decode("d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1").unwrap();
+        let mut accounts = ZcashAccounts::new(seed_fingerprint, vec![]);
+        accounts.set_bonsai_keys(vec![vec![0xaa, 0xbb], vec![0xcc]]);
+
+        let cbor = minicbor::to_vec(&accounts).unwrap();
+
+        assert_eq!(
+            hex::encode(&cbor),
+            "a30150d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d10280048242aabb41cc"
+        );
+        let decoded: ZcashAccounts = minicbor::decode(&cbor).unwrap();
+        assert_eq!(decoded.bonsai_keys, vec![vec![0xaa, 0xbb], vec![0xcc]]);
         assert_eq!(decoded.device_version, None);
     }
 
