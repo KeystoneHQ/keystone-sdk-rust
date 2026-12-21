@@ -1,11 +1,11 @@
-use crate::cbor::{cbor_array, cbor_map, cbor_type};
+use crate::cbor::{cbor_array, cbor_map};
 use crate::error::{URError, URResult};
 use crate::registry_types::{RegistryType, CRYPTO_KEYPATH};
 use crate::traits::{From as FromCbor, RegistryItem, To};
 use crate::types::Fingerprint;
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use alloc::{format, vec};
 use minicbor::data::{Int, Type};
 use minicbor::encode::Write;
 use minicbor::Encoder;
@@ -229,46 +229,30 @@ impl<'b, C> minicbor::Decode<'b, C> for CryptoKeyPath {
                 u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
             match key {
                 COMPONENTS => {
-                    let mut path_component: Vec<PathComponent> = vec![];
-                    let mut hardened = false;
-                    let mut previous_type: Type = Type::Null;
-                    let mut path_index: Option<u32> = None;
-                    cbor_array(d, obj, |_index, _obj, d| {
-                        let data_type = cbor_type(d.datatype()?);
-                        match data_type {
-                            Type::Array => {
-                                d.array()?;
-                                previous_type = Type::Array;
-                            }
-                            Type::Int => {
-                                path_index = Some(u32::try_from(d.int()?).map_err(|e| {
-                                    minicbor::decode::Error::message(e.to_string())
-                                })?);
-                                previous_type = Type::Int;
-                            }
-                            Type::Bool => {
-                                hardened = d.bool()?;
-                                match previous_type {
-                                    Type::Array => {
-                                        path_component
-                                            .push(PathComponent::new(None, hardened).map_err(
-                                                |e| minicbor::decode::Error::message(e),
-                                            )?);
-                                    }
-                                    Type::Int => {
-                                        path_component.push(
-                                            PathComponent::new(path_index, hardened)
-                                                .map_err(minicbor::decode::Error::message)?,
-                                        );
-                                    }
-                                    _ => {}
+                    let mut pending = None;
+                    cbor_array(d, &mut obj.components, |_, components, d| {
+                        if let Some(index) = pending.take() {
+                            let component = PathComponent::new(index, d.bool()?)
+                                .map_err(minicbor::decode::Error::message)?;
+                            components.push(component);
+                        } else {
+                            // Each index (or empty wildcard array) is followed by a hardening flag.
+                            let index = match d.datatype()? {
+                                Type::Array if d.array()? == Some(0) => None,
+                                Type::Array => {
+                                    return Err(minicbor::decode::Error::message(
+                                        "expected an empty wildcard array",
+                                    ));
                                 }
-                            }
-                            _ => {}
+                                _ => Some(d.u32()?),
+                            };
+                            pending = Some(index);
                         }
                         Ok(())
                     })?;
-                    obj.components = path_component;
+                    if pending.is_some() {
+                        return Err(minicbor::decode::Error::message("missing hardening flag"));
+                    }
                 }
                 SOURCE_FINGERPRINT => {
                     obj.source_fingerprint =

@@ -64,7 +64,7 @@ impl<'b, C> minicbor::Decode<'b, C> for CardanoSignCip8DataSignature {
                 u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
             match key {
                 REQUEST_ID => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, UUID)?;
                     obj.set_request_id(Some(d.bytes()?.to_vec()));
                 }
                 SIGNATURE => {

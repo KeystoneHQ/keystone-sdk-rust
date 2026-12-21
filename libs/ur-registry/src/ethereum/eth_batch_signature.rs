@@ -77,7 +77,7 @@ impl<'b, C> minicbor::Decode<'b, C> for EthBatchSignature {
                 SIGNATURES => {
                     let mut signatures = vec![];
                     cbor_array(d, obj, |_index, _obj, d| {
-                        d.tag()?;
+                        crate::cbor::expect_tag(d, ETH_SIGNATURE)?;
                         signatures.push(EthSignature::decode(d, ctx)?);
                         Ok(())
                     })?;

@@ -62,7 +62,7 @@ impl<'b, C> minicbor::Decode<'b, C> for DeriveContextHashCall {
                     obj.set_network(d.str()?.to_string());
                 }
                 KEY_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.set_key_path(CryptoKeyPath::decode(d, ctx)?);
                 }
                 CONTEXT => {

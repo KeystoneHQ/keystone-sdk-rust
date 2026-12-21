@@ -193,7 +193,7 @@ impl<'b, C> minicbor::Decode<'b, C> for TronSignRequest {
                     .map_err(minicbor::decode::Error::message)?;
                 }
                 DERIVATION_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.derivation_path = CryptoKeyPath::decode(d, _ctx)?;
                 }
                 ADDRESS => {

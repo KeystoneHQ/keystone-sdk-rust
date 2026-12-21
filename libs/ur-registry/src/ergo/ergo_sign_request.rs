@@ -174,7 +174,7 @@ impl<'b, C> minicbor::Decode<'b, C> for ErgoSignRequest {
                 }
                 BOXES => {
                     cbor_array(d, &mut obj.boxes, |_index, array, d| {
-                        d.tag()?;
+                        crate::cbor::expect_tag(d, ErgoUnspentBox::get_registry_type())?;
                         let item = ErgoUnspentBox::decode(d, ctx)?;
                         array.push(item);
                         Ok(())

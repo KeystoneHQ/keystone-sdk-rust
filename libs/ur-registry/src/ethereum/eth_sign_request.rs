@@ -202,7 +202,7 @@ impl<'b, C> minicbor::Decode<'b, C> for EthSignRequest {
                 u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
             match key {
                 REQUEST_ID => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, UUID)?;
                     obj.request_id = Some(d.bytes()?.to_vec());
                 }
                 SIGN_DATA => {
@@ -219,7 +219,7 @@ impl<'b, C> minicbor::Decode<'b, C> for EthSignRequest {
                     obj.chain_id = Some(i128::from(d.int()?));
                 }
                 DERIVATION_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.derivation_path = CryptoKeyPath::decode(d, _ctx)?;
                 }
                 ADDRESS => {

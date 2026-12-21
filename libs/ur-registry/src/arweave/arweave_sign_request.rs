@@ -218,7 +218,7 @@ impl<'b, C> minicbor::Decode<'b, C> for ArweaveSignRequest {
                     obj.master_fingerprint = u32::to_be_bytes(mfp?);
                 }
                 REQUEST_ID => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, UUID)?;
                     obj.request_id = Some(d.bytes()?.to_vec());
                 }
                 SIGN_DATA => {
