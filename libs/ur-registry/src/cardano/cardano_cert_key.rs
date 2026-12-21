@@ -59,7 +59,7 @@ impl<'b, C> minicbor::Decode<'b, C> for CardanoCertKey {
                     obj.set_key_hash(d.bytes()?.to_vec());
                 }
                 KEY_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.set_key_path(CryptoKeyPath::decode(d, _ctx)?);
                 }
                 _ => {}

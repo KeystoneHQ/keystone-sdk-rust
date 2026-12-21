@@ -105,12 +105,15 @@ impl<'b, C> minicbor::Decode<'b, C> for CardanoCatalystVotingRegistrationRequest
                 u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
             match key {
                 REQUEST_ID => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, UUID)?;
                     obj.set_request_id(Some(d.bytes()?.to_vec()));
                 }
                 DELEGATIONS => {
                     cbor_array(d, &mut obj.delegations, |_index, array, d| {
-                        d.tag()?;
+                        // Our encoder emits bare delegations. Other wallets include the registry tag.
+                        if d.datatype()? == minicbor::data::Type::Tag {
+                            crate::cbor::expect_tag(d, CardanoDelegation::get_registry_type())?;
+                        }
                         let item = CardanoDelegation::decode(d, _ctx)?;
                         array.push(item);
                         Ok(())
@@ -129,7 +132,7 @@ impl<'b, C> minicbor::Decode<'b, C> for CardanoCatalystVotingRegistrationRequest
                     obj.voting_purpose = d.u8()?;
                 }
                 DERIVATION_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.set_derivation_path(CryptoKeyPath::decode(d, _ctx)?);
                 }
                 ORIGIN => {
@@ -186,5 +189,12 @@ mod tests {
         assert_eq!(request.payment_address, hex::decode("0069fa1bd9338574702283d8fb71f8cce1831c3ea4854563f5e4043aea33a4f1f468454744b2ff3644b2ab79d48e76a3187f902fe8a1bcfaad").unwrap());
         assert_eq!(request.nonce, 100);
         assert_eq!(request.voting_purpose, 0);
+
+        let encoded = minicbor::to_vec(&request).unwrap();
+        let decoded: CardanoCatalystVotingRegistrationRequest = minicbor::decode(&encoded).unwrap();
+        assert_eq!(
+            decoded.delegations[0].get_pub_key(),
+            request.delegations[0].get_pub_key()
+        );
     }
 }

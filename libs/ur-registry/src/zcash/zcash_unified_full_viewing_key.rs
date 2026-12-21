@@ -18,14 +18,12 @@ use alloc::{
 use minicbor::data::Int;
 
 use crate::{
-    cbor::cbor_map,
+    cbor::decode_map,
     error::{URError, URResult},
     impl_template_struct,
     registry_types::{RegistryType, ZCASH_UNIFIED_FULL_VIEWING_KEY},
     traits::{MapSize, RegistryItem},
 };
-
-use super::cbor_helpers::{reject_duplicate_key, require_key};
 
 const UFVK: u8 = 1;
 const INDEX: u8 = 2;
@@ -78,11 +76,8 @@ impl<'b, C> minicbor::Decode<'b, C> for ZcashUnifiedFullViewingKey {
         _ctx: &mut C,
     ) -> Result<Self, minicbor::decode::Error> {
         let mut result = ZcashUnifiedFullViewingKey::default();
-        let mut seen_keys = Vec::new();
-        cbor_map(d, &mut result, |key, obj, d| {
-            let key =
-                u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
-            reject_duplicate_key(&mut seen_keys, key, d, "duplicate key in zcash-ufvk map")?;
+        let duplicate = "duplicate key in zcash-ufvk map";
+        let seen_keys = decode_map(d, &mut result, duplicate, |key, obj, d| {
             match key {
                 UFVK => {
                     obj.ufvk = d.str()?.to_string();
@@ -99,8 +94,8 @@ impl<'b, C> minicbor::Decode<'b, C> for ZcashUnifiedFullViewingKey {
             }
             Ok(())
         })?;
-        require_key(&seen_keys, UFVK, d, "missing zcash-ufvk ufvk")?;
-        require_key(&seen_keys, INDEX, d, "missing zcash-ufvk index")?;
+        seen_keys.require(UFVK, d, "missing zcash-ufvk ufvk")?;
+        seen_keys.require(INDEX, d, "missing zcash-ufvk index")?;
         Ok(result)
     }
 }

@@ -134,7 +134,7 @@ impl<'b, C> minicbor::Decode<'b, C> for KeyDerivationSchema {
                 u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
             match key {
                 KEY_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.set_key_path(CryptoKeyPath::decode(d, ctx)?);
                 }
                 CURVE => {

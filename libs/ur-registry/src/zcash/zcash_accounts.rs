@@ -17,14 +17,13 @@ use alloc::{
 use minicbor::data::{Int, Tag};
 
 use crate::{
-    cbor::{cbor_array, cbor_map},
+    cbor::{cbor_array, decode_map},
     error::{URError, URResult},
     registry_types::{RegistryType, ZCASH_ACCOUNTS, ZCASH_UNIFIED_FULL_VIEWING_KEY},
     traits::{MapSize, RegistryItem},
     types::Bytes,
 };
 
-use super::cbor_helpers::{reject_duplicate_key, require_key};
 use super::zcash_unified_full_viewing_key::ZcashUnifiedFullViewingKey;
 
 const SEED_FINGERPRINT: u8 = 1;
@@ -118,16 +117,8 @@ impl<C> minicbor::Encode<C> for ZcashAccounts {
 impl<'b, C> minicbor::Decode<'b, C> for ZcashAccounts {
     fn decode(d: &mut minicbor::Decoder<'b>, ctx: &mut C) -> Result<Self, minicbor::decode::Error> {
         let mut result = ZcashAccounts::default();
-        let mut seen_keys = Vec::new();
-        cbor_map(d, &mut result, |key, obj, d| {
-            let key =
-                u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
-            reject_duplicate_key(
-                &mut seen_keys,
-                key,
-                d,
-                "duplicate key in zcash-accounts map",
-            )?;
+        let duplicate = "duplicate key in zcash-accounts map";
+        let seen_keys = decode_map(d, &mut result, duplicate, |key, obj, d| {
             match key {
                 SEED_FINGERPRINT => {
                     obj.seed_fingerprint = d.bytes()?.to_vec();
@@ -156,13 +147,12 @@ impl<'b, C> minicbor::Decode<'b, C> for ZcashAccounts {
             }
             Ok(())
         })?;
-        require_key(
-            &seen_keys,
+        seen_keys.require(
             SEED_FINGERPRINT,
             d,
             "missing zcash-accounts seed fingerprint",
         )?;
-        require_key(&seen_keys, ACCOUNTS, d, "missing zcash-accounts accounts")?;
+        seen_keys.require(ACCOUNTS, d, "missing zcash-accounts accounts")?;
         Ok(result)
     }
 }

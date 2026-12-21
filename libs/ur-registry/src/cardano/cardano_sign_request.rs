@@ -89,7 +89,7 @@ impl<'b, C> minicbor::Decode<'b, C> for CardanoSignRequest {
                 u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
             match key {
                 REQUEST_ID => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, UUID)?;
                     obj.set_request_id(Some(d.bytes()?.to_vec()));
                 }
                 SIGN_DATA => {
@@ -97,14 +97,14 @@ impl<'b, C> minicbor::Decode<'b, C> for CardanoSignRequest {
                 }
                 UTXOS => {
                     cbor_array(d, &mut obj.utxos, |_index, array, d| {
-                        d.tag()?;
+                        crate::cbor::expect_tag(d, CARDANO_UTXO)?;
                         array.push(CardanoUTXO::decode(d, _ctx)?);
                         Ok(())
                     })?;
                 }
                 CERT_KEYS => {
                     cbor_array(d, &mut obj.cert_keys, |_index, array, d| {
-                        d.tag()?;
+                        crate::cbor::expect_tag(d, CARDANO_CERT_KEY)?;
                         array.push(CardanoCertKey::decode(d, _ctx)?);
                         Ok(())
                     })?;

@@ -1,5 +1,5 @@
 use minicbor::{Decoder, Encoder};
-use ur_registry::crypto_key_path::CryptoKeyPath;
+use ur_registry::{crypto_hd_key::CryptoHDKey, crypto_key_path::CryptoKeyPath};
 
 #[test]
 fn preserves_public_key_path_vectors() {
@@ -43,4 +43,47 @@ fn empty_containers_end_before_the_next_item() {
         assert!(path.get_components().is_empty());
         assert_eq!(d.u8().unwrap(), 7);
     }
+}
+
+#[test]
+fn rejects_repeated_fields_and_incomplete_entries() {
+    for input in [
+        "a203010302",
+        "bf0301180302ff",
+        "a103",
+        "bf182aff",
+        "a1182aff",
+    ] {
+        let bytes = hex::decode(input).unwrap();
+        assert!(
+            minicbor::decode::<CryptoKeyPath>(&bytes).is_err(),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn validates_path_component_pairs() {
+    for input in [
+        "a101829f01fff4",
+        "a101828101f4",
+        "a1018101",
+        "a10181f4",
+        "a101820102",
+    ] {
+        let bytes = hex::decode(input).unwrap();
+        assert!(
+            minicbor::decode::<CryptoKeyPath>(&bytes).is_err(),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn checks_nested_registry_type() {
+    let path = hex::decode("a106d90130a1018201f5").unwrap();
+    let key: CryptoHDKey = minicbor::decode(&path).unwrap();
+    assert_eq!(key.get_origin().unwrap().get_path().as_deref(), Some("1'"));
+    let wrong_type = hex::decode("a106d90131a1018201f5").unwrap();
+    assert!(minicbor::decode::<CryptoHDKey>(&wrong_type).is_err());
 }

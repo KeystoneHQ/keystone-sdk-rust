@@ -114,7 +114,7 @@ impl<'b, C> minicbor::Decode<'b, C> for TonSignRequest {
                 u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
             match key {
                 REQUEST_ID => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, UUID)?;
                     obj.request_id = Some(d.bytes()?.to_vec());
                 }
                 SIGN_DATA => {
@@ -128,7 +128,7 @@ impl<'b, C> minicbor::Decode<'b, C> for TonSignRequest {
                     .map_err(minicbor::decode::Error::message)?;
                 }
                 DERIVATION_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.derivation_path = Some(CryptoKeyPath::decode(d, ctx)?);
                 }
                 ADDRESS => {
