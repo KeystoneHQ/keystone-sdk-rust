@@ -151,7 +151,7 @@ impl<'b, C> minicbor::Decode<'b, C> for CryptoMultiAccounts {
                 KEYS => {
                     let mut keys: Vec<CryptoHDKey> = vec![];
                     cbor_array(d, obj, |_index, _obj, d| {
-                        d.tag()?;
+                        crate::cbor::expect_tag(d, CRYPTO_HDKEY)?;
                         keys.push(CryptoHDKey::decode(d, ctx)?);
                         Ok(())
                     })?;

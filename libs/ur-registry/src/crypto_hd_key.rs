@@ -359,15 +359,15 @@ impl<'b, C> minicbor::Decode<'b, C> for CryptoHDKey {
                     obj.chain_code = Some(d.bytes()?.to_vec());
                 }
                 USE_INFO => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CryptoCoinInfo::get_registry_type())?;
                     obj.use_info = Some(CryptoCoinInfo::decode(d, ctx)?);
                 }
                 ORIGIN => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CryptoKeyPath::get_registry_type())?;
                     obj.origin = Some(CryptoKeyPath::decode(d, ctx)?)
                 }
                 CHILDREN => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CryptoKeyPath::get_registry_type())?;
                     obj.children = Some(CryptoKeyPath::decode(d, ctx)?)
                 }
                 PARENT_FINGERPRINT => {

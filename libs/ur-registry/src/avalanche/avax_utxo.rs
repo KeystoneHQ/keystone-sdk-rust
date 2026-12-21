@@ -82,7 +82,7 @@ impl<'b, C> minicbor::Decode<'b, C> for AvaxUtxo {
                 u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
             match key {
                 TX_ID => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, UUID)?;
                     obj.tx_id = d.bytes()?.to_vec();
                 }
                 OUTPUT_INDEX => {
@@ -90,7 +90,7 @@ impl<'b, C> minicbor::Decode<'b, C> for AvaxUtxo {
                         .map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
                 }
                 DERIVATION_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.derivation_path = CryptoKeyPath::decode(d, _ctx)?;
                 }
                 _ => {}

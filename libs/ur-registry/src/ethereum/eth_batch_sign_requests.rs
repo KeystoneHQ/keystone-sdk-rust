@@ -74,7 +74,7 @@ impl<'b, C> minicbor::Decode<'b, C> for EthBatchSignRequest {
                 REQUESTS => {
                     let mut requests = vec![];
                     cbor_array(d, obj, |_index, _obj, d| {
-                        d.tag()?;
+                        crate::cbor::expect_tag(d, ETH_SIGN_REQUEST)?;
                         requests.push(EthSignRequest::decode(d, ctx)?);
                         Ok(())
                     })?;

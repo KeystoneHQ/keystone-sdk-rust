@@ -52,7 +52,7 @@ impl<'b, C> minicbor::Decode<'b, C> for KeyDerivationCall {
                 SCHEMAS => {
                     let mut schemas = vec![];
                     cbor_array(d, obj, |_index, _obj, d| {
-                        d.tag()?;
+                        crate::cbor::expect_tag(d, KEY_DERIVATION_SCHEMA)?;
                         schemas.push(KeyDerivationSchema::decode(d, ctx)?);
                         Ok(())
                     })?;

@@ -128,14 +128,14 @@ impl<'b, C> minicbor::Decode<'b, C> for CardanoSignCip8DataRequest {
                 u8::try_from(key).map_err(|e| minicbor::decode::Error::message(e.to_string()))?;
             match key {
                 REQUEST_ID => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, UUID)?;
                     obj.set_request_id(Some(d.bytes()?.to_vec()));
                 }
                 SIGN_DATA => {
                     obj.set_sign_data(d.bytes()?.to_vec());
                 }
                 DERIVATION_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.derivation_path = CryptoKeyPath::decode(d, _ctx)?;
                 }
                 XPUB => {

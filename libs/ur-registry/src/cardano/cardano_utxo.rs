@@ -70,7 +70,7 @@ impl<'b, C> minicbor::Decode<'b, C> for CardanoUTXO {
                 INDEX => obj.set_index(d.u32()?),
                 AMOUNT => obj.set_amount(d.str()?.to_string()),
                 KEY_PATH => {
-                    d.tag()?;
+                    crate::cbor::expect_tag(d, CRYPTO_KEYPATH)?;
                     obj.set_key_path(CryptoKeyPath::decode(d, _ctx)?);
                 }
                 ADDRESS => {
