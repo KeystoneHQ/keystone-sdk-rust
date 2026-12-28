@@ -115,32 +115,27 @@ impl CryptoKeyPath {
     }
 
     pub fn from_path(path: String, fingerprint: Option<Fingerprint>) -> Result<Self, String> {
-        let remove_prefix = path.replace("M/", "").replace("m/", "");
-        let chunks = remove_prefix
+        let path = path
+            .strip_prefix("m/")
+            .or_else(|| path.strip_prefix("M/"))
+            .unwrap_or(&path);
+        let chunks = path
             .split('/')
-            .map(|split| match split.chars().last() {
-                Some('\'') => {
-                    let mut remove_quote = split.to_string();
-                    remove_quote.pop();
-                    let index = remove_quote
-                        .parse()
-                        .map_err(|_| format!("Invalid index: {}", remove_quote))?;
-                    Ok(PathComponent {
-                        hardened: true,
-                        index: Some(index),
-                        wildcard: false,
-                    })
+            .map(|part| {
+                let (digits, hardened) = match part.strip_suffix('\'') {
+                    Some(digits) => (digits, true),
+                    None => (part, false),
+                };
+                if digits.is_empty() {
+                    return Err("Invalid Path".to_string());
                 }
-                Some(_) => {
-                    let num = split.to_string();
-                    let index = num.parse().map_err(|_| format!("Invalid index: {}", num))?;
-                    Ok(PathComponent {
-                        hardened: false,
-                        index: Some(index),
-                        wildcard: false,
-                    })
+                if !digits.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(format!("Invalid index: {}", digits));
                 }
-                _ => Err("Invalid Path".to_string()),
+                let index = digits
+                    .parse()
+                    .map_err(|_| format!("Invalid index: {}", digits))?;
+                PathComponent::new(Some(index), hardened)
             })
             .collect::<Result<Vec<PathComponent>, String>>()?;
         Ok(CryptoKeyPath {
@@ -309,6 +304,36 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
     use hex::FromHex;
+
+    #[test]
+    fn test_from_path_valid_prefixes_and_index_limit() {
+        for path in ["m/44'/60'/0'/0/0", "M/44'/60'/0'/0/0", "44'/60'/0'/0/0"] {
+            let parsed = CryptoKeyPath::from_path(path.into(), None).unwrap();
+            assert_eq!(parsed.get_path().as_deref(), Some("44'/60'/0'/0/0"));
+        }
+        let path = CryptoKeyPath::from_path("m/2147483647'/2147483647".into(), None).unwrap();
+        assert_eq!(path.components[0].get_canonical_index(), Some(u32::MAX));
+        assert_eq!(path.components[1].get_canonical_index(), Some(2147483647));
+    }
+
+    #[test]
+    fn test_from_path_rejects_invalid_components() {
+        for path in [
+            "m/2147483648'",
+            "m/2147483648",
+            "4M/4'/60'",
+            "m/44'/m/60'",
+            "m/+44'",
+            "m/44'//0",
+            "m/'",
+            "",
+        ] {
+            assert!(
+                CryptoKeyPath::from_path(path.into(), None).is_err(),
+                "{path}"
+            );
+        }
+    }
 
     #[test]
     fn test_encode() {
